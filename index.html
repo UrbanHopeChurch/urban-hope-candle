@@ -1,0 +1,263 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport"
+content="width=device-width, initial-scale=1">
+<title>Urban Hope Candlelight</title>
+
+<style>
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: #000;
+  color: #e6d8bd;
+  font-family: Arial, sans-serif;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.candle {
+  position: relative;
+  width: 65px;
+  height: 190px;
+  margin: 120px auto 40px;
+  background: linear-gradient(
+    90deg,
+    #887b64,
+    #f5ead2 45%,
+    #b7a88c
+  );
+  border-radius: 5px;
+}
+
+.wick {
+  position: absolute;
+  width: 4px;
+  height: 16px;
+  background: #66503a;
+  top: -16px;
+  left: 30px;
+}
+
+.flame {
+  display: none;
+  position: absolute;
+  width: 32px;
+  height: 72px;
+  top: -82px;
+  left: 16px;
+  border-radius: 50% 50% 45% 45%;
+  background: radial-gradient(
+    ellipse at bottom,
+    #ffffff,
+    #ffe7a3 45%,
+    #ffae32
+  );
+  box-shadow: 0 0 75px 30px #ffae3333;
+  transform-origin: bottom center;
+  animation: flicker 1.2s infinite alternate;
+}
+
+.lit .flame {
+  display: block;
+}
+
+@keyframes flicker {
+  0% {
+    transform: rotate(-3deg) scale(0.96);
+  }
+  50% {
+    transform: rotate(2deg) scale(1.04);
+  }
+  100% {
+    transform: rotate(-1deg) scale(1);
+  }
+}
+
+button {
+  background: transparent;
+  color: #c9b99b;
+  border: 1px solid #554b3c;
+  border-radius: 5px;
+  padding: 14px 24px;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+}
+
+#status {
+  color: #999;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  max-width: 290px;
+  min-height: 70px;
+  margin: 20px;
+}
+
+footer {
+  position: fixed;
+  bottom: max(25px, env(safe-area-inset-bottom));
+  font-size: 11px;
+  letter-spacing: 5px;
+  color: #a89b84;
+}
+</style>
+</head>
+
+<body>
+
+<div class="candle" id="candle">
+  <div class="wick"></div>
+  <div class="flame"></div>
+</div>
+
+<button id="toggle">
+  Light Candle
+</button>
+
+<p id="status" role="status">
+  Tap to light your candle.
+  Camera permission is used only
+  to control your flashlight.
+  No footage is recorded or uploaded.
+</p>
+
+<footer>URBAN HOPE</footer>
+
+<script>
+let stream = null;
+let wakeLock = null;
+let lit = false;
+let generation = 0;
+
+const candle = document.getElementById("candle");
+const button = document.getElementById("toggle");
+const status = document.getElementById("status");
+
+async function lightCandle() {
+  const attempt = ++generation;
+
+  lit = true;
+  candle.classList.add("lit");
+  button.textContent = "Extinguish Candle";
+
+  status.textContent =
+    "Requesting flashlight access...";
+
+  if ("wakeLock" in navigator) {
+    navigator.wakeLock.request("screen")
+      .then(lock => {
+        if (attempt !== generation) {
+          lock.release().catch(() => {});
+        } else {
+          wakeLock = lock;
+        }
+      })
+      .catch(() => {});
+  }
+
+  try {
+    if (!navigator.mediaDevices?.getUserMedia) {
+      throw new Error(
+        "Camera access requires HTTPS."
+      );
+    }
+
+    const camera = await navigator.mediaDevices
+      .getUserMedia({
+        video: {
+          facingMode: { ideal: "environment" }
+        },
+        audio: false
+      });
+
+    if (attempt !== generation) {
+      camera.getTracks().forEach(t => t.stop());
+      return;
+    }
+
+    stream = camera;
+
+    const track = stream.getVideoTracks()[0];
+    const capabilities = track.getCapabilities?.();
+
+    if (!capabilities?.torch) {
+      throw new Error(
+        "Flashlight support not detected."
+      );
+    }
+
+    await track.applyConstraints({
+      advanced: [{ torch: true }]
+    });
+
+    if (attempt !== generation) return;
+
+    status.textContent =
+      "Flashlight requested. Check the back of your phone.";
+
+  } catch (error) {
+    if (attempt !== generation) return;
+
+    if (stream) {
+      stream.getTracks().forEach(t => t.stop());
+      stream = null;
+    }
+
+    status.textContent =
+      "Digital candle lit. Flashlight unavailable: "
+      + error.message;
+  }
+}
+
+function stopCandle() {
+  generation++;
+  lit = false;
+
+  if (stream) {
+    stream.getTracks().forEach(t => t.stop());
+    stream = null;
+  }
+
+  if (wakeLock) {
+    wakeLock.release().catch(() => {});
+    wakeLock = null;
+  }
+
+  candle.classList.remove("lit");
+  button.textContent = "Light Candle";
+  status.textContent = "Candle extinguished.";
+}
+
+button.addEventListener("click", () => {
+  if (lit) {
+    stopCandle();
+  } else {
+    lightCandle();
+  }
+});
+
+window.addEventListener("pagehide", stopCandle);
+
+document.addEventListener(
+  "visibilitychange",
+  () => {
+    if (document.hidden) stopCandle();
+  }
+);
+</script>
+
+</body>
+</html>
